@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI 英文學習助手 ✨</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+        body { font-family: 'Inter', 'PingFang TC', sans-serif; }
+        
+        .flashcard-inner {
+            transition: transform 0.6s;
+            transform-style: preserve-3d;
+        }
+        .flashcard.flipped .flashcard-inner {
+            transform: rotateY(180deg);
+        }
+        .flashcard-front, .flashcard-back {
+            backface-visibility: hidden;
+        }
+        .flashcard-back {
+            transform: rotateY(180deg);
+        }
+        /* Loading animation */
+        .loader {
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid #3b82f6;
+            border-radius: 50%;
+            width: 20px;
+            height: 20px;
+            animation: spin 1s linear infinite;
+            display: inline-block;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        
+        .shake { animation: shake 0.5s cubic-bezier(.36,.07,.19,.97) both; }
+        @keyframes shake {
+            10%, 90% { transform: translate3d(-1px, 0, 0); }
+            20%, 80% { transform: translate3d(2px, 0, 0); }
+            30%, 50%, 70% { transform: translate3d(-4px, 0, 0); }
+            40%, 60% { transform: translate3d(4px, 0, 0); }
+        }
+    </style>
+</head>
+<body class="bg-slate-50 min-h-screen text-gray-800">
+
+    <div id="app" class="max-w-4xl mx-auto px-4 py-8">
+        <!-- Header -->
+        <header class="mb-8 text-center">
+            <h1 class="text-4xl font-black text-blue-600 mb-2">My English Vocab</h1>
+            <p class="text-gray-500">搭載 Gemini API 的智慧學習助手</p>
+        </header>
+
+        <!-- Navigation Tabs -->
+        <nav class="flex justify-center space-x-2 mb-8 bg-white p-1.5 rounded-2xl shadow-sm border border-slate-200">
+            <button onclick="switchTab('manage')" class="nav-btn px-6 py-2.5 rounded-xl font-semibold transition-all bg-blue-600 text-white" id="tab-manage">管理單字</button>
+            <button onclick="switchTab('flashcard')" class="nav-btn px-6 py-2.5 rounded-xl font-semibold transition-all text-slate-600 hover:bg-slate-100" id="tab-flashcard">單字卡</button>
+            <button onclick="switchTab('quiz')" class="nav-btn px-6 py-2.5 rounded-xl font-semibold transition-all text-slate-600 hover:bg-slate-100" id="tab-quiz">挑戰測驗</button>
+        </nav>
+
+        <!-- Tab: Manage Words -->
+        <section id="view-manage" class="tab-view">
+            <!-- Add Word Form -->
+            <div class="bg-white p-8 rounded-3xl shadow-sm border border-slate-100 mb-8">
+                <h2 class="text-xl font-bold mb-6 flex items-center">
+                    <span class="bg-blue-100 p-2 rounded-lg mr-3">
+                        <svg class="w-5 h-5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
+                    </span>
+                    新增單字與 ✨ AI 擴充
+                </h2>
+                <div class="space-y-4">
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div class="relative">
+                            <label class="block text-xs font-bold text-slate-400 mb-1 uppercase">單字 English (輸入完自動翻譯)</label>
+                            <input type="text" id="input-en" placeholder="例如: Perseverance" class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none transition">
+                            <div id="ai-typing-indicator" class="absolute right-3 bottom-3 hidden">
+                                <span class="loader w-4 h-4"></span>
+                            </div>
+                        </div>
+                        <div class="relative">
+                            <label class="block text-xs font-bold text-slate-400 mb-1 uppercase">翻譯 Chinese</label>
+                            <input type="text" id="input-zh" placeholder="等待自動生成..." class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none transition">
+                        </div>
+                    </div>
+                    
+                    <div>
+                        <label class="block text-xs font-bold text-slate-400 mb-1 uppercase">✨ AI 生成例句</label>
+                        <textarea id="input-sentence" rows="2" placeholder="例句將自動出現..." class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none transition"></textarea>
+                    </div>
+
+                    <div class="flex flex-wrap gap-3 pt-2">
+                        <button onclick="addWord()" id="btn-add" class="w-full bg-blue-600 text-white px-6 py-4 rounded-xl hover:bg-blue-700 transition font-bold text-lg shadow-lg shadow-blue-100">
+                            加入單字清單
+                        </button>
+                    </div>
+                    <p id="status-msg" class="text-center text-sm text-indigo-500 font-bold min-h-[20px]"></p>
+                </div>
+            </div>
+
+            <!-- Search & List -->
+            <div class="bg-white rounded-3xl shadow-sm border border-slate-100 overflow-hidden">
+                <div class="p-6 border-b border-slate-50 flex flex-wrap justify-between items-center gap-4 bg-slate-50/50">
+                    <h2 class="font-bold text-slate-700">我的單字庫 (<span id="count">0</span>)</h2>
+                    <div class="relative w-full md:w-64">
+                        <input type="text" id="search" oninput="renderList()" placeholder="搜尋單字或翻譯..." class="w-full text-sm px-4 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none">
+                    </div>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left">
+                        <thead>
+                            <tr class="text-xs uppercase text-slate-400 font-bold border-b border-slate-100">
+                                <th class="px-6 py-4">單字 / 例句</th>
+                                <th class="px-6 py-4">翻譯 / 助記</th>
+                                <th class="px-6 py-4 text-right">操作</th>
+                            </tr>
+                        </thead>
+                        <tbody id="vocab-list" class="divide-y divide-slate-50 text-sm">
+                            <!-- Items will be injected here -->
+                        </tbody>
+                    </table>
+                </div>
+                <div id="empty-state" class="hidden p-20 text-center text-slate-400">
+                    <div class="text-5xl mb-4 text-slate-200">📖</div>
+                    目前沒有單字，在上面輸入英文看看吧！
+                </div>
+            </div>
+        </section>
+
+        <!-- Tab: Flashcard -->
+        <section id="view-flashcard" class="tab-view hidden">
+            <div class="flex flex-col items-center">
+                <div id="card-container" class="w-full max-w-md aspect-[4/5] cursor-pointer group mb-8">
+                    <!-- Flashcard injected here -->
+                </div>
+                <div class="flex items-center space-x-6">
+                    <button onclick="prevCard()" class="p-4 rounded-2xl bg-white shadow-md hover:bg-slate-50 border border-slate-100 text-slate-600 transition">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path></svg>
+                    </button>
+                    <button onclick="shuffleCards()" class="p-4 rounded-2xl bg-white shadow-md hover:bg-slate-50 border border-slate-100 text-slate-600 transition" title="隨機洗牌">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+                    </button>
+                    <button onclick="nextCard()" class="p-4 rounded-2xl bg-white shadow-md hover:bg-slate-50 border border-slate-100 text-slate-600 transition">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
+                    </button>
+                </div>
+                <p class="mt-6 text-slate-400 text-sm font-medium">點擊卡片翻轉 ・ 使用 ✨ 按鈕發音</p>
+            </div>
+        </section>
+
+        <!-- Tab: Quiz -->
+        <section id="view-quiz" class="tab-view hidden">
+            <div id="quiz-container" class="bg-white p-10 rounded-[3rem] shadow-xl border border-slate-100 max-w-xl mx-auto text-center">
+                <!-- Quiz content injected here -->
+            </div>
+        </section>
+    </div>
+
+    <!-- Notification -->
+    <div id="msg-box" class="fixed bottom-6 right-6 transform translate-y-32 transition-all duration-500 bg-slate-800/95 backdrop-blur-sm text-white px-8 py-4 rounded-2xl shadow-2xl pointer-events-none z-50 flex items-center">
+        <span id="msg-icon" class="mr-3">✨</span>
+        <span id="msg-text">提示訊息</span>
+    </div>
+
+    <script>
+        // --- Configuration ---
+        const apiKey = ""; // Gemini API Key
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'english-ai-helper';
+        
+        // --- State ---
+        let vocab = JSON.parse(localStorage.getItem('aiVocab')) || [];
+        let currentCardIndex = 0;
+        let isGenerating = false;
+        let debounceTimer = null;
+        let lastProcessedWord = "";
+
+        // --- API Helpers ---
+        async function fetchGemini(prompt, systemPrompt = "", useJSON = false) {
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+            const payload = {
+                contents: [{ parts: [{ text: prompt }] }],
+                systemInstruction: systemPrompt ? { parts: [{ text: systemPrompt }] } : undefined,
+                generationConfig: useJSON ? { responseMimeType: "application/json" } : undefined
+            };
+
+            for (let i = 0; i < 5; i++) {
+                try {
+                    const res = await fetch(url, { method: 'POST', body: JSON.stringify(payload) });
+                    const data = await res.json();
+                    if (!res.ok) throw new Error(data.error?.message || 'API Error');
+                    return data.candidates?.[0]?.content?.parts?.[0]?.text;
+                } catch (err) {
+                    if (i === 4) throw err;
+                    await new Promise(r => setTimeout(r, Math.pow(2, i) * 1000));
+                }
+            }
+        }
+
+        async function speak(text) {
+            if (!text) return;
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${apiKey}`;
+            const payload = {
+                model: "gemini-2.5-flash-preview-tts",
+                contents: [{ parts: [{ text: `Say clearly: ${text}` }] }],
+                generationConfig: {
+                    responseModalities: ["AUDIO"],
+                    speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Kore" } } }
+                }
+            };
+
+            try {
+                const res = await fetch(url, { method: 'POST', body: JSON.stringify(payload) });
+                const data = await res.json();
+                const base64Audio = data.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+                const mimeType = data.candidates?.[0]?.content?.parts?.[0]?.inlineData?.mimeType || "audio/L16;rate=24000";
+                const sampleRate = parseInt(mimeType.match(/rate=(\d+)/)?.[1] || 24000);
+
+                if (base64Audio) {
+                    playPCM(base64Audio, sampleRate);
+                }
+            } catch (err) {
+                console.error("TTS Error", err);
+                showMessage("🔊 發音暫時無法使用", "❌");
+            }
+        }
+
+        // --- Audio Logic (PCM to WAV) ---
+        function playPCM(base64, sampleRate) {
+            const binaryString = atob(base64);
+            const len = binaryString.length;
+            const bytes = new Int16Array(len / 2);
+            for (let i = 0; i < len; i += 2) {
+                bytes[i / 2] = (binaryString.charCodeAt(i + 1) << 8) | binaryString.charCodeAt(i);
+            }
+            
+            const wavBlob = createWavBlob(bytes, sampleRate);
+            const audioUrl = URL.createObjectURL(wavBlob);
+            const audio = new Audio(audioUrl);
+            audio.play();
+        }
+
+        function createWavBlob(samples, sampleRate) {
+            const buffer = new ArrayBuffer(44 + samples.length * 2);
+            const view = new DataView(buffer);
+            const writeString = (offset, string) => {
+                for (let i = 0; i < string.length; i++) view.setUint8(offset + i, string.charCodeAt(i));
+            };
+            writeString(0, 'RIFF');
+            view.setUint32(4, 32 + samples.length * 2, true);
+            writeString(8, 'WAVE');
+            writeString(12, 'fmt ');
+            view.setUint32(16, 16, true);
+            view.setUint16(20, 1, true);
+            view.setUint16(22, 1, true);
+            view.setUint32(24, sampleRate, true);
+            view.setUint32(28, sampleRate * 2, true);
+            view.setUint16(32, 2, true);
+            view.setUint16(34, 16, true);
+            writeString(36, 'data');
+            view.setUint32(40, samples.length * 2, true);
+            for (let i = 0; i < samples.length; i++) view.setInt16(44 + i * 2, samples[i], true);
+            return new Blob([buffer], { type: 'audio/wav' });
+        }
+
+        // --- App Logic ---
+        function saveVocab() {
+            localStorage.setItem('aiVocab', JSON.stringify(vocab));
+            renderList();
+        }
+
+        function showMessage(text, icon = "✨") {
+            const box = document.getElementById('msg-box');
+            document.getElementById('msg-text').textContent = text;
+            document.getElementById('msg-icon').textContent = icon;
+            box.classList.remove('translate-y-32');
+            setTimeout(() => box.classList.add('translate-y-32'), 3000);
+        }
+
+        async function generateWithAI() {
+            const word = document.getElementById('input-en').value.trim();
+            // Skip if empty or already being processed
+            if (!word || word === lastProcessedWord || isGenerating) return;
+
+            isGenerating = true;
+            lastProcessedWord = word;
+            document.getElementById('ai-typing-indicator').classList.remove('hidden');
+            document.getElementById('status-msg').textContent = "✨ AI 翻譯中...";
+
+            const systemPrompt = "You are a helpful English teacher for Traditional Chinese speakers. Provide accurate translations, clear example sentences, and creative mnemonics.";
+            const prompt = `Analyze the English word "${word}". Provide: 1. A Traditional Chinese translation. 2. One natural example sentence in English. 3. A creative mnemonic device (like a pun or association in Traditional Chinese) to help remember it. Return ONLY a JSON object with keys: "translation", "sentence", "mnemonic".`;
+
+            try {
+                const result = await fetchGemini(prompt, systemPrompt, true);
+                const data = JSON.parse(result);
+                
+                document.getElementById('input-zh').value = data.translation;
+                document.getElementById('input-sentence').value = data.sentence;
+                document.getElementById('status-msg').textContent = `✨ 助記法：${data.mnemonic}`;
+                
+                // Store mnemonic temporarily
+                document.getElementById('input-zh').dataset.mnemonic = data.mnemonic;
+            } catch (err) {
+                console.error(err);
+                document.getElementById('status-msg').textContent = "❌ AI 翻譯失敗，請檢查輸入";
+                lastProcessedWord = ""; // Allow retry
+            } finally {
+                isGenerating = false;
+                document.getElementById('ai-typing-indicator').classList.add('hidden');
+            }
+        }
+
+        function handleEnInput() {
+            const word = document.getElementById('input-en').value.trim();
+            if (word === lastProcessedWord) return;
+            
+            // Clear existing timer
+            if (debounceTimer) clearTimeout(debounceTimer);
+            
+            // Set new timer - wait for 800ms of silence
+            debounceTimer = setTimeout(() => {
+                generateWithAI();
+            }, 800);
+        }
+
+        function addWord() {
+            const en = document.getElementById('input-en').value.trim();
+            const zh = document.getElementById('input-zh').value.trim();
+            const sentence = document.getElementById('input-sentence').value.trim();
+            const mnemonic = document.getElementById('input-zh').dataset.mnemonic || "";
+            
+            if (!en || !zh) {
+                showMessage("請輸入單字與翻譯", "⚠️");
+                return;
+            }
+
+            vocab.unshift({ id: Date.now(), en, zh, sentence, mnemonic, level: 0 });
+            saveVocab();
+            
+            // Reset UI
+            document.getElementById('input-en').value = '';
+            document.getElementById('input-zh').value = '';
+            document.getElementById('input-sentence').value = '';
+            document.getElementById('status-msg').textContent = '';
+            lastProcessedWord = "";
+            delete document.getElementById('input-zh').dataset.mnemonic;
+            showMessage("已加入單字庫！", "✅");
+        }
+
+        function deleteWord(id) {
+            vocab = vocab.filter(item => item.id !== id);
+            saveVocab();
+        }
+
+        async function aiExplain(word) {
+            showMessage("✨ AI 正在生成詳解...");
+            const prompt = `Provide a deep dive into the English word "${word}". Include etymology (briefly), common collocations, and nuances compared to synonyms. Use Traditional Chinese for explanations. Format as bullet points.`;
+            try {
+                const explanation = await fetchGemini(prompt);
+                const modal = document.createElement('div');
+                modal.className = "fixed inset-0 bg-black/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4";
+                modal.innerHTML = `
+                    <div class="bg-white rounded-3xl p-8 max-w-lg w-full max-h-[80vh] overflow-y-auto shadow-2xl">
+                        <h3 class="text-2xl font-bold mb-4 text-blue-600">✨ AI 深度詳解: ${word}</h3>
+                        <div class="prose prose-slate whitespace-pre-wrap text-slate-600 mb-6 leading-relaxed text-base">${explanation}</div>
+                        <button onclick="this.parentElement.parentElement.remove()" class="w-full bg-slate-100 hover:bg-slate-200 py-3 rounded-xl font-bold transition">關閉</button>
+                    </div>
+                `;
+                document.body.appendChild(modal);
+            } catch (err) {
+                showMessage("無法生成詳解", "❌");
+            }
+        }
+
+        // --- UI Logic ---
+        function switchTab(tab) {
+            document.querySelectorAll('.tab-view').forEach(v => v.classList.add('hidden'));
+            document.querySelectorAll('.nav-btn').forEach(b => {
+                b.classList.remove('bg-blue-600', 'text-white');
+                b.classList.add('text-slate-600', 'hover:bg-slate-100');
+            });
+
+            document.getElementById(`view-${tab}`).classList.remove('hidden');
+            const activeBtn = document.getElementById(`tab-${tab}`);
+            activeBtn.classList.add('bg-blue-600', 'text-white');
+            activeBtn.classList.remove('text-slate-600', 'hover:bg-slate-100');
+
+            if (tab === 'flashcard') initFlashcards();
+            if (tab === 'quiz') startQuiz();
+        }
+
+        function renderList() {
+            const query = document.getElementById('search').value.toLowerCase();
+            const list = document.getElementById('vocab-list');
+            const empty = document.getElementById('empty-state');
+            const count = document.getElementById('count');
+            
+            const filtered = vocab.filter(i => i.en.toLowerCase().includes(query) || i.zh.includes(query));
+            
+            count.textContent = filtered.length;
+            list.innerHTML = '';
+            
+            if (filtered.length === 0) {
+                empty.classList.remove('hidden');
+            } else {
+                empty.classList.add('hidden');
+                filtered.forEach(item => {
+                    const tr = document.createElement('tr');
+                    tr.className = "hover:bg-slate-50 transition group";
+                    tr.innerHTML = `
+                        <td class="px-6 py-4">
+                            <div class="flex items-center space-x-2">
+                                <span class="font-bold text-lg text-slate-800">${item.en}</span>
+                                <button onclick="speak('${item.en}')" class="text-blue-400 hover:text-blue-600 transition" title="播放發音">
+                                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"></path></svg>
+                                </button>
+                            </div>
+                            <div class="text-xs text-slate-400 mt-1 max-w-xs italic">${item.sentence || ''}</div>
+                        </td>
+                        <td class="px-6 py-4">
+                            <div class="font-semibold text-slate-600">${item.zh}</div>
+                            ${item.mnemonic ? `<div class="text-[10px] text-indigo-400 font-bold mt-1">✨ ${item.mnemonic}</div>` : ''}
+                        </td>
+                        <td class="px-6 py-4 text-right">
+                            <div class="flex justify-end space-x-3 opacity-0 group-hover:opacity-100 transition">
+                                <button onclick="aiExplain('${item.en}')" class="text-indigo-400 hover:text-indigo-600 font-bold">✨ 詳解</button>
+                                <button onclick="deleteWord(${item.id})" class="text-slate-300 hover:text-red-500 font-medium">刪除</button>
+                            </div>
+                        </td>
+                    `;
+                    list.appendChild(tr);
+                });
+            }
+        }
+
+        // --- Flashcard Logic ---
+        function initFlashcards() {
+            currentCardIndex = 0;
+            renderFlashcard();
+        }
+
+        function renderFlashcard() {
+            const container = document.getElementById('card-container');
+            if (vocab.length === 0) {
+                container.innerHTML = `<div class="w-full h-full flex flex-col items-center justify-center border-4 border-dashed border-slate-200 rounded-[2.5rem] text-slate-300">
+                    <span class="text-4xl mb-4">📭</span>
+                    <span>暫無單字</span>
+                </div>`;
+                return;
+            }
+
+            const item = vocab[currentCardIndex];
+            container.innerHTML = `
+                <div class="flashcard w-full h-full relative" onclick="this.classList.toggle('flipped')">
+                    <div class="flashcard-inner relative w-full h-full">
+                        <div class="flashcard-front absolute inset-0 bg-white border border-slate-100 shadow-2xl rounded-[3rem] flex flex-col items-center justify-center p-10 overflow-hidden">
+                            <div class="absolute top-8 left-8 text-blue-50 font-black text-6xl select-none opacity-20">EN</div>
+                            <span class="text-xs font-black text-blue-400 mb-6 uppercase tracking-[0.2em] relative z-10">Vocabulary</span>
+                            <h3 class="text-5xl font-black text-slate-800 text-center break-words relative z-10">${item.en}</h3>
+                            <button onclick="event.stopPropagation(); speak('${item.en}')" class="mt-8 p-4 bg-blue-50 text-blue-500 rounded-full hover:bg-blue-100 transition relative z-20">
+                                🔊 聽發音
+                            </button>
+                        </div>
+                        <div class="flashcard-back absolute inset-0 bg-indigo-600 shadow-2xl rounded-[3rem] flex flex-col items-center justify-center p-10 text-white">
+                            <span class="text-xs font-black text-indigo-300 mb-6 uppercase tracking-[0.2em]">Definition</span>
+                            <h3 class="text-4xl font-bold mb-4 text-center">${item.zh}</h3>
+                            <p class="text-sm text-indigo-100 text-center opacity-80 leading-relaxed italic max-w-xs">
+                                "${item.sentence || '暫無例句'}"
+                            </p>
+                            ${item.mnemonic ? `<div class="mt-8 bg-white/10 px-4 py-2 rounded-xl text-xs font-bold text-indigo-200">✨ ${item.mnemonic}</div>` : ''}
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function nextCard() {
+            if (vocab.length === 0) return;
+            currentCardIndex = (currentCardIndex + 1) % vocab.length;
+            renderFlashcard();
+        }
+
+        function prevCard() {
+            if (vocab.length === 0) return;
+            currentCardIndex = (currentCardIndex - 1 + vocab.length) % vocab.length;
+            renderFlashcard();
+        }
+
+        function shuffleCards() {
+            vocab.sort(() => Math.random() - 0.5);
+            initFlashcards();
+            showMessage("已洗牌！", "🎲");
+        }
+
+        // --- Quiz Logic ---
+        function startQuiz() {
+            const container = document.getElementById('quiz-container');
+            if (vocab.length < 4) {
+                container.innerHTML = `
+                    <div class="py-10">
+                        <div class="text-6xl mb-6">🎯</div>
+                        <h2 class="text-2xl font-black mb-3">單字量不足</h2>
+                        <p class="text-slate-500 mb-8">至少要有 4 個單字才能開始測驗。</p>
+                        <button onclick="switchTab('manage')" class="bg-blue-600 text-white px-8 py-3 rounded-2xl font-bold">前往補貨</button>
+                    </div>
+                `;
+                return;
+            }
+            generateQuestion();
+        }
+
+        function generateQuestion() {
+            const container = document.getElementById('quiz-container');
+            const target = vocab[Math.floor(Math.random() * vocab.length)];
+            const others = vocab.filter(v => v.id !== target.id);
+            const distractors = others.sort(() => Math.random() - 0.5).slice(0, 3);
+            const options = [...distractors, target].sort(() => Math.random() - 0.5);
+            
+            container.innerHTML = `
+                <div class="text-xs text-slate-400 mb-4 font-black uppercase tracking-widest">Select the correct translation</div>
+                <h2 class="text-5xl font-black text-slate-800 mb-10 tracking-tight">${target.en}</h2>
+                <div class="grid grid-cols-1 gap-4">
+                    ${options.map(opt => `
+                        <button onclick="checkAnswer(${opt.id === target.id}, this)" class="quiz-opt py-5 px-8 bg-slate-50 border-2 border-slate-100 rounded-2xl font-bold text-slate-700 transition-all hover:border-blue-500 hover:bg-blue-50 text-lg">
+                            ${opt.zh}
+                        </button>
+                    `).join('')}
+                </div>
+            `;
+        }
+
+        function checkAnswer(isCorrect, btn) {
+            const allBtns = document.querySelectorAll('.quiz-opt');
+            allBtns.forEach(b => b.disabled = true);
+            
+            if (isCorrect) {
+                btn.classList.add('bg-green-500', 'border-green-500', 'text-white', 'scale-105');
+                showMessage("答對了！", "🎉");
+            } else {
+                btn.classList.add('bg-red-500', 'border-red-500', 'text-white', 'shake');
+                showMessage("加油，快記起來！", "💡");
+            }
+            
+            setTimeout(generateQuestion, 1800);
+        }
+
+        // --- Init Event Listeners ---
+        window.onload = () => {
+            const enInput = document.getElementById('input-en');
+            // Listen for typing with debounce
+            enInput.addEventListener('input', handleEnInput);
+            // Listen for blur (clicking out) to force trigger
+            enInput.addEventListener('blur', generateWithAI);
+            
+            renderList();
+        };
+    </script>
+</body>
+</html>
